@@ -1,0 +1,28 @@
+package com.vax;
+
+import com.vax.bootstrap.LoaderConfig;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class VAXMAXRAXCLIENT implements ModInitializer {
+	public static final String MOD_ID = "vaxmaxraxclient";
+	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+	@Override
+	public void onInitialize() {
+		LoaderConfig config = LoaderConfig.load(FabricLoader.getInstance().getGameDir());
+		String modId = config.installedModId();
+		if (modId.isBlank()) {
+			LOGGER.info("GitHub-Mod-Loader ist aktiv. Es ist noch keine externe Mod eingetragen.");
+			return;
+		}
+
+		if (FabricLoader.getInstance().isModLoaded(modId)) {
+			LOGGER.info("Externe Mod {} {} ist geladen.", modId, config.installedVersion());
+		} else {
+			LOGGER.warn("Externe Mod {} liegt bereit, ist in dieser Sitzung aber nicht geladen. Ein Start über den Bootstrapper lädt sie mit Mixins und Entrypoints.", modId);
+		}
+	}
+}

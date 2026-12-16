@@ -1,0 +1,29 @@
+{
+	"schemaVersion": 1,
+	"id": "vaxmaxraxclient",
+	"version": "${version}",
+	"name": "VAXMAXRAX.CLIENT",
+	"description": "Lädt eine Fabric-Mod aus einem festgelegten GitHub-Release, bevor Fabric die Mods erkennt.",
+	"authors": [
+		"VAXMAXRAX"
+	],
+	"license": "CC0-1.0",
+	"icon": "assets/vaxmaxraxclient/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"com.vax.VAXMAXRAXCLIENT"
+		],
+		"client": [
+			"com.vax.client.VAXMAXRAXCLIENTClient"
+		],
+		"preLaunch": [
+			"com.vax.bootstrap.LoaderPreLaunch"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25"
+	}
+}
