@@ -1,16 +1,17 @@
 package com.vax.bootstrap;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-final class LoaderConfig {
-	static final String REMOTE_JAR = "vaxmaxrax-remote.jar";
-	static final String LOADER_JAR = "vaxmaxraxclient.jar";
-	private static final long REPEAT_WINDOW_MS = 20_000L;
+public final class LoaderConfig {
+	public static final String REMOTE_JAR = "vaxmaxrax-remote.jar";
+	public static final String LOADER_JAR = "vaxmaxraxclient.jar";
+	static final long REPEAT_WINDOW_MS = 20_000L;
 
 	private final Path file;
 	private String repository = "";
@@ -31,10 +32,13 @@ final class LoaderConfig {
 		this.file = file;
 	}
 
-	static LoaderConfig load(Path gameDir) {
+	public static LoaderConfig load(Path gameDir) {
 		Path file = gameDir.resolve("config").resolve("vaxmaxraxclient").resolve("loader.json");
 		LoaderConfig config = new LoaderConfig(file);
+		config.applyBundledDefaults();
+
 		if (!Files.isRegularFile(file)) {
+			config.applySystemPropertyFallbacks();
 			try {
 				config.save();
 			} catch (IOException exception) {
@@ -46,10 +50,21 @@ final class LoaderConfig {
 		try {
 			String text = Files.readString(file, StandardCharsets.UTF_8);
 			Json.ObjectValue object = Json.parse(text).object();
-			config.repository = object.string("repository").trim();
-			config.assetName = object.string("assetName").trim();
-			config.releaseTag = object.string("releaseTag").trim();
-			config.updatesEnabled = object.bool("updatesEnabled", true);
+			String repo = object.string("repository").trim();
+			if (!repo.isEmpty()) {
+				config.repository = repo;
+			}
+			String asset = object.string("assetName").trim();
+			if (!asset.isEmpty()) {
+				config.assetName = asset;
+			}
+			String tag = object.string("releaseTag").trim();
+			if (!tag.isEmpty()) {
+				config.releaseTag = tag;
+			}
+			if (object.get("updatesEnabled") != null) {
+				config.updatesEnabled = object.bool("updatesEnabled", true);
+			}
 			config.githubToken = object.string("githubToken").trim();
 			config.installedVersion = object.string("installedVersion").trim();
 			config.installedSha256 = Sha256.normalize(object.string("installedSha256"));
@@ -62,10 +77,59 @@ final class LoaderConfig {
 		} catch (RuntimeException | IOException exception) {
 			Log.error("Konfiguration ist beschädigt und wird nicht überschrieben.", exception);
 		}
+		config.applySystemPropertyFallbacks();
 		return config;
 	}
 
-	void save() throws IOException {
+	private void applyBundledDefaults() {
+		try (InputStream stream = LoaderConfig.class.getResourceAsStream("/vaxmaxrax-defaults.json")) {
+			if (stream == null) {
+				return;
+			}
+			String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+			Json.ObjectValue defaults = Json.parse(text).object();
+			String repo = defaults.string("repository").trim();
+			if (!repo.isEmpty()) {
+				this.repository = repo;
+			}
+			String asset = defaults.string("assetName").trim();
+			if (!asset.isEmpty()) {
+				this.assetName = asset;
+			}
+			String tag = defaults.string("releaseTag").trim();
+			if (!tag.isEmpty()) {
+				this.releaseTag = tag;
+			}
+			if (defaults.get("updatesEnabled") != null) {
+				this.updatesEnabled = defaults.bool("updatesEnabled", true);
+			}
+		} catch (RuntimeException | IOException exception) {
+			Log.warn("Standardkonfiguration konnte nicht gelesen werden: " + exception.getMessage());
+		}
+	}
+
+	private void applySystemPropertyFallbacks() {
+		if (repository.isBlank()) {
+			String propRepo = System.getProperty("vaxmaxrax.repository", "").trim();
+			if (!propRepo.isEmpty()) {
+				repository = propRepo;
+			}
+		}
+		if (assetName.isBlank()) {
+			String propAsset = System.getProperty("vaxmaxrax.assetName", "").trim();
+			if (!propAsset.isEmpty()) {
+				assetName = propAsset;
+			}
+		}
+		if (releaseTag.isBlank()) {
+			String propTag = System.getProperty("vaxmaxrax.releaseTag", "").trim();
+			if (!propTag.isEmpty()) {
+				releaseTag = propTag;
+			}
+		}
+	}
+
+	public void save() throws IOException {
 		Files.createDirectories(file.getParent());
 		Path temp = file.resolveSibling(file.getFileName() + ".tmp");
 		Files.writeString(temp, toJson(), StandardCharsets.UTF_8);
@@ -76,47 +140,47 @@ final class LoaderConfig {
 		}
 	}
 
-	Path file() {
+	public Path file() {
 		return file;
 	}
 
-	Path configDir() {
+	public Path configDir() {
 		return file.getParent();
 	}
 
-	String repository() {
+	public String repository() {
 		return repository;
 	}
 
-	void repository(String repository) {
+	public void repository(String repository) {
 		this.repository = repository == null ? "" : repository.trim();
 	}
 
-	String assetName() {
+	public String assetName() {
 		return assetName;
 	}
 
-	void assetName(String assetName) {
+	public void assetName(String assetName) {
 		this.assetName = assetName == null ? "" : assetName.trim();
 	}
 
-	String releaseTag() {
+	public String releaseTag() {
 		return releaseTag;
 	}
 
-	void releaseTag(String releaseTag) {
+	public void releaseTag(String releaseTag) {
 		this.releaseTag = releaseTag == null ? "" : releaseTag.trim();
 	}
 
-	boolean updatesEnabled() {
+	public boolean updatesEnabled() {
 		return updatesEnabled;
 	}
 
-	void updatesEnabled(boolean updatesEnabled) {
+	public void updatesEnabled(boolean updatesEnabled) {
 		this.updatesEnabled = updatesEnabled;
 	}
 
-	String githubToken() {
+	public String githubToken() {
 		String fromEnv = System.getenv("VAXMAXRAX_GITHUB_TOKEN");
 		if (fromEnv != null && !fromEnv.isBlank()) {
 			return fromEnv.trim();
@@ -124,43 +188,43 @@ final class LoaderConfig {
 		return githubToken;
 	}
 
-	String installedVersion() {
+	public String installedVersion() {
 		return installedVersion;
 	}
 
-	String installedSha256() {
+	public String installedSha256() {
 		return installedSha256;
 	}
 
-	String installedRepository() {
+	public String installedRepository() {
 		return installedRepository;
 	}
 
-	String installedModId() {
+	public String installedModId() {
 		return installedModId;
 	}
 
-	long lastCheckEpochMs() {
+	public long lastCheckEpochMs() {
 		return lastCheckEpochMs;
 	}
 
-	String pendingVersion() {
+	public String pendingVersion() {
 		return pendingVersion;
 	}
 
-	String pendingSha256() {
+	public String pendingSha256() {
 		return pendingSha256;
 	}
 
-	String pendingModId() {
+	public String pendingModId() {
 		return pendingModId;
 	}
 
-	boolean checkedRecently(long nowMillis) {
+	public boolean checkedRecently(long nowMillis) {
 		return lastCheckEpochMs > 0 && nowMillis >= lastCheckEpochMs && nowMillis - lastCheckEpochMs < REPEAT_WINDOW_MS;
 	}
 
-	void rememberInstall(String version, String sha256, String repository, String modId, long nowMillis) {
+	public void rememberInstall(String version, String sha256, String repository, String modId, long nowMillis) {
 		this.installedVersion = version;
 		this.installedSha256 = sha256;
 		this.installedRepository = repository;
@@ -171,18 +235,18 @@ final class LoaderConfig {
 		this.pendingModId = "";
 	}
 
-	void rememberPending(String version, String sha256, String modId, long nowMillis) {
+	public void rememberPending(String version, String sha256, String modId, long nowMillis) {
 		this.pendingVersion = version;
 		this.pendingSha256 = sha256;
 		this.pendingModId = modId;
 		this.lastCheckEpochMs = nowMillis;
 	}
 
-	void rememberCheck(long nowMillis) {
+	public void rememberCheck(long nowMillis) {
 		this.lastCheckEpochMs = nowMillis;
 	}
 
-	void clearPending() {
+	public void clearPending() {
 		this.pendingVersion = "";
 		this.pendingSha256 = "";
 		this.pendingModId = "";

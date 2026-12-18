@@ -15,6 +15,14 @@ final class GameDirs {
 		return Path.of("").toAbsolutePath().normalize();
 	}
 
+	static Path modsDir(Path gameDir) {
+		String override = System.getProperty("fabric.modsFolder");
+		if (override != null && !override.isBlank()) {
+			return Path.of(override).toAbsolutePath().normalize();
+		}
+		return gameDir.resolve("mods");
+	}
+
 	static boolean has(String[] args, String flag) {
 		for (String arg : args) {
 			if (flag.equals(arg)) {

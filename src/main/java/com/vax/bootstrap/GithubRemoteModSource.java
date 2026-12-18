@@ -31,8 +31,10 @@ final class GithubRemoteModSource implements RemoteModSource {
 		GithubReleases.Asset jar = GithubReleases.selectJar(release, config.assetName());
 		String companionText = "";
 		GithubReleases.Asset companion = GithubReleases.shaCompanion(release, jar);
-		if (companion != null && companion.browserUrl() != null) {
-			companionText = http.getText(companion.browserUrl(), policy, downloadHeaders(config, false), Duration.ofSeconds(20));
+		if (companion != null) {
+			URI companionUri = downloadUri(repository, companion, config);
+			boolean apiCompanion = "api.github.com".equalsIgnoreCase(companionUri.getHost());
+			companionText = http.getText(companionUri, policy, downloadHeaders(config, apiCompanion), Duration.ofSeconds(20));
 		}
 		String hash = GithubReleases.hashFromRelease(release, jar, companionText);
 		if (!Sha256.isHex(hash)) {
@@ -44,21 +46,21 @@ final class GithubRemoteModSource implements RemoteModSource {
 	}
 
 	@Override
-	public void download(RemoteMod mod, Path destination) throws IOException {
+	public void download(RemoteMod mod, LoaderConfig config, Path destination) throws IOException {
 		UrlPolicy policy = UrlPolicy.github(repositoryOf(mod.downloadUri()));
 		boolean api = "api.github.com".equalsIgnoreCase(mod.downloadUri().getHost());
-		http.download(mod.downloadUri(), destination, policy, downloadHeaders(tokenFromEnv(), api), Duration.ofMinutes(2));
+		http.download(mod.downloadUri(), destination, policy, downloadHeaders(config, api), Duration.ofMinutes(2));
 	}
 
-	private static URI downloadUri(UrlPolicy.Repository repository, GithubReleases.Asset jar, LoaderConfig config) {
+	private static URI downloadUri(UrlPolicy.Repository repository, GithubReleases.Asset asset, LoaderConfig config) {
 		boolean token = !config.githubToken().isBlank();
-		if (token && jar.id() > 0) {
-			return URI.create("https://api.github.com/repos/" + repository.owner() + "/" + repository.name() + "/releases/assets/" + jar.id());
+		if (token && asset.id() > 0) {
+			return URI.create("https://api.github.com/repos/" + repository.owner() + "/" + repository.name() + "/releases/assets/" + asset.id());
 		}
-		if (jar.browserUrl() == null) {
+		if (asset.browserUrl() == null) {
 			throw new IllegalArgumentException("Die Release-Datei hat keine Download-Adresse.");
 		}
-		return jar.browserUrl();
+		return asset.browserUrl();
 	}
 
 	private static Map<String, String> apiHeaders(LoaderConfig config) {
@@ -72,21 +74,13 @@ final class GithubRemoteModSource implements RemoteModSource {
 	}
 
 	private static Map<String, String> downloadHeaders(LoaderConfig config, boolean apiAsset) {
-		return downloadHeaders(config.githubToken(), apiAsset);
-	}
-
-	private static Map<String, String> downloadHeaders(String token, boolean apiAsset) {
 		Map<String, String> headers = new LinkedHashMap<>();
-		headers.put("Accept", apiAsset ? "application/octet-stream" : "application/octet-stream");
+		headers.put("Accept", "application/octet-stream");
+		String token = config.githubToken();
 		if (token != null && !token.isBlank() && apiAsset) {
 			headers.put("Authorization", "Bearer " + token);
 		}
 		return headers;
-	}
-
-	private static String tokenFromEnv() {
-		String token = System.getenv("VAXMAXRAX_GITHUB_TOKEN");
-		return token == null ? "" : token.trim();
 	}
 
 	private static String repositoryOf(URI uri) {

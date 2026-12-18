@@ -15,14 +15,18 @@ public class VAXMAXRAXCLIENT implements ModInitializer {
 		LoaderConfig config = LoaderConfig.load(FabricLoader.getInstance().getGameDir());
 		String modId = config.installedModId();
 		if (modId.isBlank()) {
-			LOGGER.info("GitHub-Mod-Loader ist aktiv. Es ist noch keine externe Mod eingetragen.");
+			LOGGER.info("GitHub-Mod-Loader ist aktiv. Konfiguration: {}", config.file());
 			return;
 		}
 
 		if (FabricLoader.getInstance().isModLoaded(modId)) {
-			LOGGER.info("Externe Mod {} {} ist geladen.", modId, config.installedVersion());
+			LOGGER.info("Externe Mod {} {} ist regulär durch Fabric geladen.", modId, config.installedVersion());
 		} else {
-			LOGGER.warn("Externe Mod {} liegt bereit, ist in dieser Sitzung aber nicht geladen. Ein Start über den Bootstrapper lädt sie mit Mixins und Entrypoints.", modId);
+			LOGGER.warn("Externe Mod {} liegt bereit, ist in dieser Sitzung aber nicht geladen. Ein Neustart oder Start über den Bootstrapper lädt sie mit Mixins und Entrypoints.", modId);
+		}
+
+		if (!config.pendingVersion().isBlank()) {
+			LOGGER.info("Update {} für {} ist heruntergeladen und wird nach Beenden des Spiels aktiviert.", config.pendingVersion(), modId);
 		}
 	}
 }

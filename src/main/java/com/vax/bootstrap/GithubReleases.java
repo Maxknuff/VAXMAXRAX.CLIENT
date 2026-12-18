@@ -149,7 +149,7 @@ final class GithubReleases {
 			if (parts.length == 0) {
 				continue;
 			}
-			String hash = Sha256.normalize(parts[0]);
+			String hash = Sha256.normalize(stripBackticks(parts[0]));
 			if (!Sha256.isHex(hash)) {
 				continue;
 			}
@@ -157,7 +157,7 @@ final class GithubReleases {
 				lone = hash;
 				continue;
 			}
-			String label = parts[parts.length - 1];
+			String label = stripBackticks(parts[parts.length - 1]);
 			if (label.startsWith("*")) {
 				label = label.substring(1);
 			}
@@ -166,5 +166,12 @@ final class GithubReleases {
 			}
 		}
 		return named.isEmpty() ? lone : named;
+	}
+
+	private static String stripBackticks(String value) {
+		if (value.length() >= 2 && value.startsWith("`") && value.endsWith("`")) {
+			return value.substring(1, value.length() - 1);
+		}
+		return value;
 	}
 }
