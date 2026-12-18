@@ -9,22 +9,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class UrlPolicyTest {
 	@Test
-	void enforcesConfiguredRepositoryAndHttpsRedirects() {
-		UrlPolicy policy = UrlPolicy.github("maxknuff/example-mod");
+	void enforcesVeylorSkyRepositoryAndHttpsRedirects() {
+		UrlPolicy policy = UrlPolicy.github(VeylorSkySpec.REPOSITORY);
 
-		assertDoesNotThrow(() -> policy.check(URI.create("https://api.github.com/repos/maxknuff/example-mod/releases/latest"), false));
-		assertDoesNotThrow(() -> policy.check(URI.create("https://github.com/maxknuff/example-mod/releases/download/v1.0.0/mod.jar"), false));
-		assertDoesNotThrow(() -> policy.check(URI.create("https://objects.githubusercontent.com/github-production-release-asset-123/mod.jar"), true));
+		assertDoesNotThrow(() -> policy.check(URI.create("https://api.github.com/repos/Maxknuff/VAXMAXRAX.MOD/releases/latest"), false));
+		assertDoesNotThrow(() -> policy.check(URI.create("https://github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/v1.0.0/veylor-skyblock-mod-1.0.0.jar"), false));
+		assertDoesNotThrow(() -> policy.check(URI.create("https://objects.githubusercontent.com/github-production-release-asset-123/veylor-skyblock-mod-1.0.0.jar"), true));
 		assertDoesNotThrow(() -> policy.check(URI.create("https://release-assets.githubusercontent.com/asset.jar"), true));
 
 		assertThrows(IllegalArgumentException.class, () ->
-				policy.check(URI.create("http://github.com/maxknuff/example-mod/releases/download/v1.0.0/mod.jar"), false));
+				policy.check(URI.create("http://github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/v1.0.0/veylor-skyblock-mod-1.0.0.jar"), false));
 		assertThrows(IllegalArgumentException.class, () ->
-				policy.check(URI.create("https://github.com/other/repo/releases/download/v1.0.0/mod.jar"), false));
+				policy.check(URI.create("https://github.com/other/repo/releases/download/v1.0.0/veylor-skyblock-mod-1.0.0.jar"), false));
 		assertThrows(IllegalArgumentException.class, () ->
-				policy.check(URI.create("https://user@github.com/maxknuff/example-mod/releases/download/v1.0.0/mod.jar"), false));
+				policy.check(URI.create("https://user@github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/v1.0.0/veylor-skyblock-mod-1.0.0.jar"), false));
 		assertThrows(IllegalArgumentException.class, () ->
-				policy.check(URI.create("https://evil.example.com/mod.jar"), true));
+				policy.check(URI.create("https://evil.example.com/veylor-skyblock-mod-1.0.0.jar"), true));
 		assertThrows(IllegalArgumentException.class, () ->
 				policy.check(URI.create("https://objects.githubusercontent.com/asset.jar"), false));
 	}

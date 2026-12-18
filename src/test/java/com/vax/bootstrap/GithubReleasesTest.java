@@ -7,76 +7,57 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class GithubReleasesTest {
 	@Test
-	void selectsJarAndExtractsSha256() {
+	void selectsVeylorSkyJarAndExcludesSourcesJar() {
 		String json = """
 				{
-				  "tag_name": "v1.2.3",
-				  "body": "Release notes",
+				  "tag_name": "v1.0.0",
+				  "body": "Veylor Skyblock Mod v1.0.0",
 				  "assets": [
 				    {
-				      "id": 10,
-				      "name": "example-1.2.3-sources.jar",
-				      "browser_download_url": "https://github.com/owner/repo/releases/download/v1.2.3/example-1.2.3-sources.jar"
+				      "id": 901025922,
+				      "name": "veylor-skyblock-mod-1.0.0-sources.jar",
+				      "browser_download_url": "https://github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/v1.0.0/veylor-skyblock-mod-1.0.0-sources.jar",
+				      "digest": "sha256:ddf32b5411d56b764f009130e89fcac1a0461a93f69a51bad75417896c578e44"
 				    },
 				    {
-				      "id": 11,
-				      "name": "example-1.2.3.jar",
-				      "browser_download_url": "https://github.com/owner/repo/releases/download/v1.2.3/example-1.2.3.jar",
-				      "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-				    },
-				    {
-				      "id": 12,
-				      "name": "example-1.2.3.jar.sha256",
-				      "browser_download_url": "https://github.com/owner/repo/releases/download/v1.2.3/example-1.2.3.jar.sha256"
+				      "id": 901025920,
+				      "name": "veylor-skyblock-mod-1.0.0.jar",
+				      "browser_download_url": "https://github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/v1.0.0/veylor-skyblock-mod-1.0.0.jar",
+				      "digest": "sha256:a7dc8c9d5584a2209558905350ff8533b11ff6253103e45c19179c72904176e5"
 				    }
 				  ]
 				}
 				""";
 
 		GithubReleases.Release release = GithubReleases.parse(json);
-		GithubReleases.Asset jar = GithubReleases.selectJar(release, "");
-		assertEquals("example-1.2.3.jar", jar.name());
-		assertEquals("example-1.2.3.jar.sha256", GithubReleases.shaCompanion(release, jar).name());
+		assertEquals("1.0.0", release.version());
 
-		String hash = GithubReleases.hashFromRelease(
-				release,
-				jar,
-				"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  example-1.2.3.jar"
+		GithubReleases.Asset jar = GithubReleases.selectVeylorSkyJar(release);
+		assertEquals("veylor-skyblock-mod-1.0.0.jar", jar.name());
+		assertEquals(
+				"a7dc8c9d5584a2209558905350ff8533b11ff6253103e45c19179c72904176e5",
+				GithubReleases.hashFromRelease(release, jar, "")
 		);
-		assertEquals("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", hash);
-
-		assertThrows(IllegalArgumentException.class, () -> GithubReleases.hashFromRelease(
-				release,
-				jar,
-				"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff  example-1.2.3.jar"
-		));
 	}
 
 	@Test
-	void supportsWildcardAssetNameAndBodyHash() {
-		String hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+	void rejectsReleaseContainingOnlySourcesJar() {
 		String json = """
 				{
-				  "tag_name": "v2.0.0",
-				  "body": "`%s`  `my-mod-2.0.0-fabric.jar`",
+				  "tag_name": "v1.0.1",
+				  "body": "Only sources uploaded by mistake",
 				  "assets": [
 				    {
 				      "id": 1,
-				      "name": "my-mod-2.0.0-neoforge.jar",
-				      "browser_download_url": "https://github.com/o/r/releases/download/v2.0.0/my-mod-2.0.0-neoforge.jar"
-				    },
-				    {
-				      "id": 2,
-				      "name": "my-mod-2.0.0-fabric.jar",
-				      "browser_download_url": "https://github.com/o/r/releases/download/v2.0.0/my-mod-2.0.0-fabric.jar"
+				      "name": "veylor-skyblock-mod-1.0.1-sources.jar",
+				      "browser_download_url": "https://github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/v1.0.1/veylor-skyblock-mod-1.0.1-sources.jar",
+				      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 				    }
 				  ]
 				}
-				""".formatted(hash);
+				""";
 
 		GithubReleases.Release release = GithubReleases.parse(json);
-		GithubReleases.Asset jar = GithubReleases.selectJar(release, "my-mod-*-fabric.jar");
-		assertEquals("my-mod-2.0.0-fabric.jar", jar.name());
-		assertEquals(hash, GithubReleases.hashFromRelease(release, jar, ""));
+		assertThrows(IllegalArgumentException.class, () -> GithubReleases.selectVeylorSkyJar(release));
 	}
 }

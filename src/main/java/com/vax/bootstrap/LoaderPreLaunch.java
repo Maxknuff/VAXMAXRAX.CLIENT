@@ -15,26 +15,30 @@ public final class LoaderPreLaunch implements PreLaunchEntrypoint {
 
 		FabricLoader loader = FabricLoader.getInstance();
 		Path gameDir = loader.getGameDir();
-		ModUpdater.UpdateResult result = ModUpdater.synchronize(gameDir);
+		RuntimeEnvironment env = FabricLoaderBridge.currentEnvironment(loader);
+		ModUpdater.UpdateResult result = ModUpdater.synchronize(gameDir, env);
 
 		switch (result.status()) {
-			case NOT_CONFIGURED -> Log.info(result.message());
-			case SKIPPED_RECENT, UP_TO_DATE, UPDATES_DISABLED -> {
+			case SKIPPED_RECENT, UP_TO_DATE -> {
 				if (result.targetChanged() || needsReloadForUnloadedMod(loader, result)) {
 					JvmRelauncher.relaunchAndExit();
 				}
 			}
 			case INSTALLED_NEW, UPDATED_IN_PLACE -> JvmRelauncher.relaunchAndExit();
 			case STAGED_PENDING -> ApplyPendingMain.registerShutdownHook(gameDir);
-			case FAILED_USING_EXISTING -> Log.warn("Starte mit zuletzt funktionierender lokaler Mod-Version (" + result.version() + ").");
-			case FAILED_NO_EXISTING -> Log.warn("Keine lokale Fallback-Mod vorhanden: " + result.message());
+			case FAILED_USING_EXISTING -> {
+				if (result.targetChanged() || needsReloadForUnloadedMod(loader, result)) {
+					JvmRelauncher.relaunchAndExit();
+				}
+				Log.warn("Starte mit zuletzt funktionierender lokaler VeylorSky-Version (" + result.version() + ").");
+			}
+			case FAILED_NO_EXISTING -> Log.warn("Keine lokale VeylorSky-Version vorhanden: " + result.message());
 		}
 	}
 
 	private static boolean needsReloadForUnloadedMod(FabricLoader loader, ModUpdater.UpdateResult result) {
 		return !JvmRelauncher.isRelaunched()
 				&& Files.isRegularFile(result.targetJar())
-				&& !result.modId().isBlank()
-				&& !loader.isModLoaded(result.modId());
+				&& !loader.isModLoaded(VeylorSkySpec.MOD_ID);
 	}
 }

@@ -8,6 +8,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 final class GithubRemoteModSource implements RemoteModSource {
+	static final URI LATEST_RELEASE_API = URI.create(
+			"https://api.github.com/repos/" + VeylorSkySpec.REPOSITORY + "/releases/latest"
+	);
+
 	private final HttpTransfers http;
 
 	GithubRemoteModSource() {
@@ -20,15 +24,12 @@ final class GithubRemoteModSource implements RemoteModSource {
 
 	@Override
 	public RemoteMod fetch(LoaderConfig config) throws IOException {
-		UrlPolicy.Repository repository = UrlPolicy.Repository.parse(config.repository());
-		UrlPolicy policy = UrlPolicy.github(config.repository());
-		String tag = config.releaseTag();
-		String path = tag.isEmpty()
-				? "/repos/" + repository.owner() + "/" + repository.name() + "/releases/latest"
-				: "/repos/" + repository.owner() + "/" + repository.name() + "/releases/tags/" + encodeTag(tag);
-		URI api = URI.create("https://api.github.com" + path);
-		GithubReleases.Release release = GithubReleases.parse(http.getText(api, policy, apiHeaders(config), Duration.ofSeconds(20)));
-		GithubReleases.Asset jar = GithubReleases.selectJar(release, config.assetName());
+		UrlPolicy.Repository repository = UrlPolicy.Repository.parse(VeylorSkySpec.REPOSITORY);
+		UrlPolicy policy = UrlPolicy.github(VeylorSkySpec.REPOSITORY);
+		GithubReleases.Release release = GithubReleases.parse(
+				http.getText(LATEST_RELEASE_API, policy, apiHeaders(config), Duration.ofSeconds(20))
+		);
+		GithubReleases.Asset jar = GithubReleases.selectVeylorSkyJar(release);
 		String companionText = "";
 		GithubReleases.Asset companion = GithubReleases.shaCompanion(release, jar);
 		if (companion != null) {
@@ -38,7 +39,7 @@ final class GithubRemoteModSource implements RemoteModSource {
 		}
 		String hash = GithubReleases.hashFromRelease(release, jar, companionText);
 		if (!Sha256.isHex(hash)) {
-			throw new IOException("Das Release enthält keinen SHA-256-Hash. Lege eine " + jar.name() + ".sha256-Datei oder einen sha256-Digest bei.");
+			throw new IOException("Das Release enthält keinen gültigen SHA-256-Digest für " + jar.name() + ".");
 		}
 		URI download = downloadUri(repository, jar, config);
 		policy.check(download, false);
@@ -47,7 +48,7 @@ final class GithubRemoteModSource implements RemoteModSource {
 
 	@Override
 	public void download(RemoteMod mod, LoaderConfig config, Path destination) throws IOException {
-		UrlPolicy policy = UrlPolicy.github(repositoryOf(mod.downloadUri()));
+		UrlPolicy policy = UrlPolicy.github(VeylorSkySpec.REPOSITORY);
 		boolean api = "api.github.com".equalsIgnoreCase(mod.downloadUri().getHost());
 		http.download(mod.downloadUri(), destination, policy, downloadHeaders(config, api), Duration.ofMinutes(2));
 	}
@@ -81,24 +82,5 @@ final class GithubRemoteModSource implements RemoteModSource {
 			headers.put("Authorization", "Bearer " + token);
 		}
 		return headers;
-	}
-
-	private static String repositoryOf(URI uri) {
-		String path = uri.getRawPath() == null ? "" : uri.getRawPath();
-		String[] parts = path.split("/");
-		if ("api.github.com".equalsIgnoreCase(uri.getHost()) && parts.length >= 4 && "repos".equals(parts[1])) {
-			return parts[2] + "/" + parts[3];
-		}
-		if ("github.com".equalsIgnoreCase(uri.getHost()) && parts.length >= 3) {
-			return parts[1] + "/" + parts[2];
-		}
-		throw new IllegalArgumentException("Download-Adresse gehört zu keinem GitHub-Repository.");
-	}
-
-	private static String encodeTag(String tag) {
-		if (!tag.matches("[A-Za-z0-9._+-]+")) {
-			throw new IllegalArgumentException("releaseTag enthält ungültige Zeichen.");
-		}
-		return tag.replace("+", "%2B");
 	}
 }

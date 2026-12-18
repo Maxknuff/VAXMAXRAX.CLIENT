@@ -1,6 +1,7 @@
 package com.vax;
 
 import com.vax.bootstrap.LoaderConfig;
+import com.vax.bootstrap.VeylorSkySpec;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -13,20 +14,22 @@ public class VAXMAXRAXCLIENT implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		LoaderConfig config = LoaderConfig.load(FabricLoader.getInstance().getGameDir());
-		String modId = config.installedModId();
-		if (modId.isBlank()) {
-			LOGGER.info("GitHub-Mod-Loader ist aktiv. Konfiguration: {}", config.file());
-			return;
-		}
+		FabricLoader loader = FabricLoader.getInstance();
 
-		if (FabricLoader.getInstance().isModLoaded(modId)) {
-			LOGGER.info("Externe Mod {} {} ist regulär durch Fabric geladen.", modId, config.installedVersion());
+		if (loader.isModLoaded(VeylorSkySpec.MOD_ID)) {
+			String loadedVersion = loader.getModContainer(VeylorSkySpec.MOD_ID)
+					.map(mod -> mod.getMetadata().getVersion().getFriendlyString())
+					.orElse(config.installedVersion());
+			LOGGER.info("{} ({}) {} ist regulär durch Fabric geladen.",
+					VeylorSkySpec.MOD_NAME, VeylorSkySpec.MOD_ID, loadedVersion);
 		} else {
-			LOGGER.warn("Externe Mod {} liegt bereit, ist in dieser Sitzung aber nicht geladen. Ein Neustart oder Start über den Bootstrapper lädt sie mit Mixins und Entrypoints.", modId);
+			LOGGER.warn("{} ({}) ist in dieser Sitzung noch nicht geladen. Prüfe Internetverbindung und Fabric API (>= {}).",
+					VeylorSkySpec.MOD_NAME, VeylorSkySpec.MOD_ID, VeylorSkySpec.REQUIRED_MIN_FABRIC_API);
 		}
 
 		if (!config.pendingVersion().isBlank()) {
-			LOGGER.info("Update {} für {} ist heruntergeladen und wird nach Beenden des Spiels aktiviert.", config.pendingVersion(), modId);
+			LOGGER.info("VeylorSky-Update {} ({}) liegt bereit und wird beim Beenden von Minecraft übernommen.",
+					config.pendingVersion(), config.pendingFileName());
 		}
 	}
 }

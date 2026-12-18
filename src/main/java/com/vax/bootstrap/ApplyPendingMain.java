@@ -21,10 +21,11 @@ public final class ApplyPendingMain {
 			return;
 		}
 		Path gameDir = Path.of(args[1]).toAbsolutePath().normalize();
+		RuntimeEnvironment env = RuntimeEnvironment.fromStandalone(gameDir);
 
 		waitForParentExit(parentPid);
 		for (int attempt = 0; attempt < 20; attempt++) {
-			if (ModUpdater.applyPendingOnly(gameDir)) {
+			if (ModUpdater.applyPendingOnly(gameDir, env)) {
 				return;
 			}
 			try {

@@ -3,7 +3,6 @@ package com.vax.bootstrap;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 final class GithubReleases {
 	private GithubReleases() {
@@ -12,12 +11,13 @@ final class GithubReleases {
 	record Asset(long id, String name, URI browserUrl, String digest) {
 	}
 
-	record Release(String version, String body, List<Asset> assets) {
+	record Release(String tagName, String version, String body, List<Asset> assets) {
 	}
 
 	static Release parse(String json) {
 		Json.ObjectValue root = Json.parse(json).object();
-		String version = VersionComparator.normalize(root.string("tag_name"));
+		String tagName = root.string("tag_name").trim();
+		String version = VersionComparator.normalize(tagName);
 		if (version.isEmpty()) {
 			throw new IllegalArgumentException("Das GitHub-Release enthält kein tag_name.");
 		}
@@ -36,55 +36,45 @@ final class GithubReleases {
 				assets.add(new Asset(asset.number("id", 0L), name, uri, digest));
 			}
 		}
-		return new Release(version, root.string("body"), List.copyOf(assets));
+		return new Release(tagName, version, root.string("body"), List.copyOf(assets));
 	}
 
-	static Asset selectJar(Release release, String assetName) {
-		List<Asset> jars = new ArrayList<>();
+	static Asset selectVeylorSkyJar(Release release) {
+		List<Asset> candidates = new ArrayList<>();
+		String expectedExact = VeylorSkySpec.ASSET_PREFIX + release.version() + VeylorSkySpec.ASSET_SUFFIX;
 		for (Asset asset : release.assets()) {
-			if (!asset.name().toLowerCase(Locale.ROOT).endsWith(".jar")) {
+			if (!VeylorSkySpec.isValidReleaseAssetName(asset.name())) {
 				continue;
 			}
-			if (!matches(assetName, asset.name())) {
-				continue;
+			if (expectedExact.equals(asset.name())) {
+				return asset;
 			}
-			if (assetName.isEmpty() && ignoredJar(asset.name())) {
-				continue;
-			}
-			jars.add(asset);
+			candidates.add(asset);
 		}
-		if (jars.isEmpty()) {
-			throw new IllegalArgumentException("Im Release liegt keine passende JAR. Setze assetName in der Konfiguration.");
+		if (candidates.size() == 1) {
+			return candidates.getFirst();
 		}
-		if (jars.size() == 1) {
-			return jars.getFirst();
+		if (candidates.isEmpty()) {
+			throw new IllegalArgumentException(
+					"Im Release " + release.tagName() + " wurde keine passende VeylorSky-JAR ("
+							+ VeylorSkySpec.ASSET_PREFIX + "<version>.jar ohne -sources.jar) gefunden.");
 		}
-		if (assetName.isEmpty()) {
-			List<Asset> fabric = new ArrayList<>();
-			for (Asset asset : jars) {
-				if (asset.name().toLowerCase(Locale.ROOT).contains("fabric")) {
-					fabric.add(asset);
-				}
-			}
-			if (fabric.size() == 1) {
-				return fabric.getFirst();
-			}
-		}
-		throw new IllegalArgumentException("Mehrere JAR-Dateien passen. Setze assetName in der Konfiguration.");
+		throw new IllegalArgumentException(
+				"Mehrere passende VeylorSky-JARs im Release " + release.tagName() + " gefunden.");
 	}
 
 	static String hashFromRelease(Release release, Asset jar, String shaFileText) {
-		String fromFile = shaFileText == null ? "" : hashFromText(shaFileText, jar.name());
 		String fromDigest = hashFromDigest(jar.digest());
+		String fromFile = shaFileText == null ? "" : hashFromText(shaFileText, jar.name());
 		String fromBody = hashFromText(release.body(), jar.name());
 		if (!fromFile.isEmpty() && !fromDigest.isEmpty() && !fromFile.equals(fromDigest)) {
 			throw new IllegalArgumentException("SHA-256 der Begleitdatei und der Release-Digest widersprechen sich.");
 		}
-		if (!fromFile.isEmpty()) {
-			return fromFile;
-		}
 		if (!fromDigest.isEmpty()) {
 			return fromDigest;
+		}
+		if (!fromFile.isEmpty()) {
+			return fromFile;
 		}
 		return fromBody;
 	}
@@ -102,31 +92,6 @@ final class GithubReleases {
 			}
 		}
 		return sums;
-	}
-
-	static boolean matches(String pattern, String name) {
-		if (pattern == null || pattern.isEmpty()) {
-			return true;
-		}
-		int star = pattern.indexOf('*');
-		if (star < 0) {
-			return pattern.equals(name);
-		}
-		if (pattern.indexOf('*', star + 1) >= 0) {
-			throw new IllegalArgumentException("assetName darf höchstens ein * enthalten.");
-		}
-		String prefix = pattern.substring(0, star);
-		String suffix = pattern.substring(star + 1);
-		return name.startsWith(prefix) && name.endsWith(suffix) && name.length() >= prefix.length() + suffix.length();
-	}
-
-	private static boolean ignoredJar(String name) {
-		String lower = name.toLowerCase(Locale.ROOT);
-		return lower.endsWith("-sources.jar")
-				|| lower.endsWith("-javadoc.jar")
-				|| lower.endsWith("-javadocs.jar")
-				|| lower.endsWith("-dev.jar")
-				|| lower.endsWith("-shadow.jar");
 	}
 
 	private static String hashFromDigest(String digest) {

@@ -1,6 +1,5 @@
 package com.vax.bootstrap;
 
-import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,8 +20,9 @@ public final class BootstrapMain {
 		boolean launch = GameDirs.has(args, "--launch");
 		boolean server = GameDirs.has(args, "--server");
 
-		ModUpdater.UpdateResult result = ModUpdater.synchronize(gameDir);
-		Log.info("Bootstrap-Ergebnis: " + result.status() + " - " + result.message());
+		RuntimeEnvironment env = RuntimeEnvironment.fromStandalone(gameDir);
+		ModUpdater.UpdateResult result = ModUpdater.synchronize(gameDir, env);
+		Log.info("VeylorSky-Bootstrap: " + result.status() + " - " + result.message());
 
 		if (strict && result.status() == ModUpdater.Status.FAILED_NO_EXISTING) {
 			System.exit(1);
@@ -40,11 +40,16 @@ public final class BootstrapMain {
 
 	private static void printStatus(Path gameDir) {
 		LoaderConfig config = LoaderConfig.load(gameDir);
-		Log.info("Konfigurationsdatei: " + config.file());
-		Log.info("Repository: " + (config.repository().isBlank() ? "(nicht gesetzt)" : config.repository()));
-		Log.info("Installierte Mod: " + (config.installedModId().isBlank() ? "(keine)" : config.installedModId() + " " + config.installedVersion()));
+		Log.info("Zustandsdatei: " + config.file());
+		Log.info("Repository: " + VeylorSkySpec.REPOSITORY + " (Mod-ID: " + VeylorSkySpec.MOD_ID + ")");
+		Log.info("Installierte Version: " + (config.installedVersion().isBlank()
+				? "(noch nicht installiert)"
+				: config.installedVersion() + " (" + config.installedFileName() + ")"));
+		if (!config.backupVersion().isBlank()) {
+			Log.info("Backup-Version: " + config.backupVersion() + " (" + config.backupFileName() + ")");
+		}
 		if (!config.pendingVersion().isBlank()) {
-			Log.info("Vorgemerktes Update: " + config.pendingModId() + " " + config.pendingVersion());
+			Log.info("Vorgemerktes Update: " + config.pendingVersion() + " (" + config.pendingFileName() + ")");
 		}
 	}
 

@@ -1,164 +1,159 @@
-# VAXMAXRAX.CLIENT – GitHub-Mod-Loader für Minecraft 26.3 (Fabric)
+# VAXMAXRAX Loader – Automatischer VeylorSky-Mod-Loader
 
-Ein eigenständiger Fabric-Bootstrapper für Minecraft `26.3` (`fabric-loader >= 0.20.1`, Java `25`), der beim Start automatisch die neueste Version einer Mod aus einem festgelegten GitHub-Repository lädt, per **SHA-256** verifiziert und als reguläre Fabric-Mod bereitstellt.
+Ein dedizierter **Fabric-Bootstrapper und Auto-Updater** für Minecraft `26.3` (`fabric-loader >= 0.20.1`, Java `25`), der die **Veylor Skyblock Mod (`veylorsky`)** ausschließlich aus [`Maxknuff/VAXMAXRAX.MOD`](https://github.com/Maxknuff/VAXMAXRAX.MOD) lädt, prüft, aktuell hält und als vollständig reguläre Fabric-Mod bereitstellt.
 
 ---
 
 ## Inhaltsverzeichnis
 
-- [Funktionsweise & Architektur](#funktionsweise--architektur)
-- [Voraussetzungen an das GitHub-Release](#voraussetzungen-an-das-github-release)
-- [Installation](#installation)
-- [Konfiguration (`loader.json`)](#konfiguration-loaderjson)
-- [Sicherheitskonzept](#sicherheitskonzept)
+- [Überblick & Funktionsweise](#überblick--funktionsweise)
+- [Architektur & Fabric-Integration](#architektur--fabric-integration)
+- [Installation & Pre-Launch-Einrichtung](#installation--pre-launch-einrichtung)
+- [Sicherheits-, Kompatibilitäts- & Backup-System](#sicherheits--kompatibilitäts---backup-system)
+- [Zustandsdatei & Verzeichnisstruktur](#zustandsdatei--verzeichnisstruktur)
 - [Build & Tests](#build--tests)
 - [Fehlerbehebung](#fehlerbehebung)
 
 ---
 
-## Funktionsweise & Architektur
+## Überblick & Funktionsweise
 
-### Warum kein Nachladen per Reflection/Classloader?
+- **Feste Ziel-Mod:** Ausschließlich **VeylorSky** (`id: veylorsky`) aus `https://api.github.com/repos/Maxknuff/VAXMAXRAX.MOD/releases/latest`.
+- **Null-Konfiguration:** Keine Mod-Auswahlliste, kein Deaktivieren, keine manuelle Update-Bestätigung.
+- **Automatische Asset-Auswahl:** Wählt ausschließlich `veylor-skyblock-mod-<version>.jar` und schließt `-sources.jar`, `-javadoc.jar`, `-dev.jar` sowie `-shadow.jar` ausdrücklich aus.
+- **Kein redundanter Download:** Vergleicht lokale Version und lokalen SHA-256-Hash mit dem neuesten GitHub-Release und lädt nur bei echten Updates neu herunter.
+- **Ausfallsicher:** Bleibt GitHub offline oder ist ein neues Release beschädigt bzw. inkompatibel, läuft die zuletzt funktionierende Version weiter (inkl. automatischer Wiederherstellung aus `backup/`, falls die aktive JAR fehlt).
 
-In **Fabric Loader 0.20.1** läuft der Startvorgang in `Knot.init(String[])` in fester Reihenfolge ab:
+---
 
-1. `FabricLoaderImpl.load()` scannt `mods/`, Classpath und `-Dfabric.addMods` (`ModDiscoverer`) und löst Abhängigkeiten auf (`ModResolver`).
+## Architektur & Fabric-Integration
+
+### Warum ein Bootstrapper notwendig ist
+
+In **Fabric Loader 0.20.1** läuft `Knot.init(String[])` in fester Reihenfolge ab:
+
+1. `FabricLoaderImpl.load()` scannt `mods/`, Classpath und `-Dfabric.addMods` (`ModDiscoverer`) und löst alle Abhängigkeiten auf.
 2. `FabricLoaderImpl.freeze()` friert die Mod-Liste ein.
-3. `loadClassTweakers()` und `FabricMixinBootstrap.init()` registrieren Access Widener und alle Mixins.
-4. Erst **danach** wird der früheste Mod-Entrypoint (`preLaunch`) ausgeführt.
+3. `FabricMixinBootstrap.init()` registriert alle Mixins und Access Widener.
+4. Erst **danach** wird `preLaunch` ausgeführt.
 
-Eine JAR, die erst während `preLaunch` oder `onInitialize` heruntergeladen wird, kann in derselben `Knot`-Instanz nicht mehr als vollständige Fabric-Mod mit eigenen Mixins, Entrypoints und Abhängigkeiten nachgeladen werden.
+Eine erst während `preLaunch` heruntergeladene JAR kann daher in derselben `Knot`-Instanz nicht mehr regulär mit Mixins, Entrypoints und Abhängigkeiten geladen werden.
 
-### Die Bootstrapper-Lösung von `VAXMAXRAX.CLIENT`
+### Die zweistufige Lösung von `VAXMAXRAX Loader`
 
-Die erzeugte Datei `build/libs/vaxmaxraxclient-1.0.0.jar` unterstützt zwei nahtlose Modi:
+`build/libs/vaxmaxraxclient-1.0.0.jar` arbeitet als kombinierter Pre-Launch-Bootstrapper und Fabric-Mod:
 
-1. **Automatischer Drop-in-Modus (`LoaderPreLaunch` via `preLaunch`)**
-   - Du legst `vaxmaxraxclient-1.0.0.jar` einfach in deinen `mods/`-Ordner und startest Minecraft ganz normal über deinen Launcher.
-   - **Bereits aktuell / Offline:** Existiert `mods/vaxmaxrax-remote.jar` bereits in der aktuellen Version (oder bist du offline), startet Minecraft ohne Neustart direkt weiter.
-   - **Erstinstallation oder direktes Update:** Wird `mods/vaxmaxrax-remote.jar` neu heruntergeladen oder direkt aktualisiert, startet `JvmRelauncher` automatisch eine saubere Child-JVM (mit `@argfile`, identischem Classpath, JVM- und Spiel-Argumenten, Guard `-Dvaxmaxrax.relaunched=true` sowie `inheritIO` und Exit-Code-Weitergabe). So erkennt Fabric die heruntergeladene JAR als echte Mod inklusive aller Mixins, Events und Abhängigkeiten.
-   - **Dateisperre unter Windows bei laufender Vorversion:** Da Windows eine bereits von `Knot` geöffnete `mods/vaxmaxrax-remote.jar` während des Starts sperrt, legt `ModUpdater` ein verifiziertes Update sicher nach `config/vaxmaxraxclient/pending/vaxmaxrax-remote.jar` und `ApplyPendingMain` verschiebt sie direkt beim Beenden des Spiels atomar nach `mods/vaxmaxrax-remote.jar`.
-
-2. **Vorgeschalteter Bootstrapper-Modus (`BootstrapMain` als `Main-Class`)**
-   - Optional kannst du die JAR in Launchern wie Prism Launcher oder MultiMC als **Pre-Launch-Befehl** (noch vor dem JVM-Start von Minecraft) ausführen:
-     ```bash
-     java -jar "$INST_MC_DIR/mods/vaxmaxraxclient-1.0.0.jar" --gameDir "$INST_MC_DIR"
-     ```
-   - Da zu diesem Zeitpunkt noch kein Fabric-Prozess läuft, ist `mods/vaxmaxrax-remote.jar` niemals gesperrt und wird noch vor dem Start von `Knot` aktualisiert – ohne Child-JVM-Relaunch.
-   - Alternativ startet `--launch` (optional mit `--server`) nach dem Update direkt `KnotClient` bzw. `KnotServer` im selben Prozess.
+1. **Pre-Launch-Bootstrapper (`BootstrapMain` – empfohlen für sofortige Updates vor Fabric-Start)**
+   - Läuft als Pre-Launch-Befehl im Launcher noch **vor** dem Start der Minecraft-JVM.
+   - Prüft `releases/latest`, lädt ein neues Release nach `staging/`, prüft SHA-256 + Kompatibilität, sichert die vorherige JAR nach `backup/` und legt die neue `veylor-skyblock-mod-<version>.jar` direkt in `mods/`.
+   - Danach startet Minecraft/Fabric ganz normal und lädt VeylorSky als reguläre Mod (inkl. `main`, `client`, `modmenu`-Entrypoints, Mixins, Events und Abhängigkeiten).
+2. **Automatischer Drop-in-Schutz (`LoaderPreLaunch` via `preLaunch`)**
+   - Falls `vaxmaxraxclient-1.0.0.jar` einfach nur im `mods/`-Ordner liegt (ohne Pre-Launch-Befehl):
+     - **Erstinstallation:** Lädt `veylor-skyblock-mod-<version>.jar` nach `mods/` und startet über `JvmRelauncher` automatisch eine saubere Child-JVM (`@argfile`, `inheritIO`, Exit-Code-Weitergabe), sodass Fabric die neu installierte Mod sofort regulär lädt.
+     - **Update unter Windows bei gesperrter Vorgänger-JAR:** Da Windows eine bereits von `Knot` geöffnete `mods/veylor-skyblock-mod-*.jar` sperrt, legt `ModUpdater` das geprüfte Update in `config/vaxmaxraxclient/pending/` ab, und `ApplyPendingMain` übernimmt es automatisch beim Beenden des Spiels (inkl. Backup der Vorversion).
 
 ---
 
-## Voraussetzungen an das GitHub-Release
+## Installation & Pre-Launch-Einrichtung
 
-Im konfigurierten GitHub-Repository müssen folgende Dinge im Release vorhanden sein:
+### Voraussetzungen in der Minecraft-Instanz
 
-1. **Mod-JAR als Release-Asset**
-   - Standardmäßig wählt der Loader automatisch die einzelne passende `.jar` (ignoriert `-sources.jar`, `-javadoc.jar`, `-dev.jar`, `-shadow.jar`).
-   - Liegen mehrere `.jar`-Dateien bei, kannst du in `loader.json` über `assetName` (auch mit einem `*`-Platzhalter, z. B. `meine-mod-*-fabric.jar`) die gewünschte Datei festlegen.
-2. **SHA-256-Prüfsumme (Pflicht)**
-   Der Loader akzeptiert ausschließlich Downloads, für die ein gültiger 64-stelliger SHA-256-Hash aus einer der folgenden Quellen vorliegt:
-   - Begleitdatei `<asset>.jar.sha256` oder `<asset>.jar.sha256.txt` im Release
-   - Sammeldatei `SHA256SUMS` oder `sha256sums.txt` im Release
-   - Das `digest`-Feld der GitHub Release API (`sha256:...`)
-   - Eine Zeile `<sha256>  <dateiname>` (oder alleinstehender SHA-256-Hash) in den Release Notes (`body`)
+- **Minecraft:** `26.3`
+- **Fabric Loader:** `>= 0.20.1`
+- **Java:** `>= 25`
+- **Fabric API:** `>= 0.169.4+26.3` (in `mods/` installiert)
+- **Optional:** Mod Menu
 
-> Widersprechen sich Begleitdatei und API-Digest, wird der Download aus Sicherheitsgründen abgebrochen.
+### Schritt 1: Loader installieren
 
----
+Kopiere `build/libs/vaxmaxraxclient-1.0.0.jar` (zusammen mit `fabric-api`) in den `mods/`-Ordner deiner Minecraft-`26.3`-Fabric-Instanz.
 
-## Installation
+### Schritt 2: Pre-Launch-Befehl im Launcher einrichten (empfohlen)
 
-1. **Mod bauen oder fertige JAR kopieren**
-   - Nach `./gradlew build` liegt die installierbare JAR unter `build/libs/vaxmaxraxclient-1.0.0.jar`.
-2. **In Minecraft einbinden**
-   - Kopiere `vaxmaxraxclient-1.0.0.jar` in den `mods/`-Ordner deiner Minecraft-`26.3`-Fabric-Instanz (Fabric Loader `>= 0.20.1`, Java `25`).
-3. **Repository festlegen**
-   - Starte Minecraft einmal (es entsteht `config/vaxmaxraxclient/loader.json`) oder lege die Datei vorab an und trage `"repository": "dein-user/dein-repo"` ein.
-   - *Optional für Modpacks ohne manuelle Nachkonfiguration:* Vor dem Build kannst du Standardwerte in `src/main/resources/vaxmaxrax-defaults.json` hinterlegen oder beim Start `-Dvaxmaxrax.repository=dein-user/dein-repo` übergeben.
-4. *(Optional)* **Pre-Launch-Befehl im Launcher setzen (empfohlen unter Windows für sofortige Updates beim Start)**
-   - Beispiel Prism Launcher → *Instanz bearbeiten → Einstellungen → Benutzerdefinierte Befehle → Befehl vor dem Start*:
-     ```text
-     java -jar "$INST_MC_DIR/mods/vaxmaxraxclient-1.0.0.jar" --gameDir "$INST_MC_DIR"
-     ```
+Damit Updates immer **sofort vor dem Spielstart** ohne Child-Relaunch und ohne Windows-Dateisperre greifen:
 
----
+#### Prism Launcher / MultiMC
+1. Rechtsklick auf deine Instanz → **Bearbeiten** → **Einstellungen** → **Benutzerdefinierte Befehle**.
+2. Aktiviere **Benutzerdefinierte Befehle** und trage bei **Befehl vor dem Start** ein:
+   ```text
+   "$INST_JAVA" -jar "$INST_MC_DIR/mods/vaxmaxraxclient-1.0.0.jar" --gameDir "$INST_MC_DIR"
+   ```
 
-## Konfiguration (`loader.json`)
+#### Modrinth App / andere Launcher mit Pre-Launch-Hook
+1. Instanz-Einstellungen öffnen → **Java & Speicher** / **Hooks** → **Pre-Launch-Befehl**:
+   ```text
+   java -jar "<PFAD_ZUR_INSTANZ>/mods/vaxmaxraxclient-1.0.0.jar" --gameDir "<PFAD_ZUR_INSTANZ>"
+   ```
 
-Pfad: `<gameDir>/config/vaxmaxraxclient/loader.json`
-
-```json
-{
-  "repository": "Maxknuff/MeineFabricMod",
-  "assetName": "",
-  "releaseTag": "",
-  "updatesEnabled": true,
-  "installedVersion": "1.0.0",
-  "installedSha256": "...",
-  "installedRepository": "Maxknuff/MeineFabricMod",
-  "installedModId": "meinemod",
-  "lastCheckEpochMs": 1766050000000,
-  "pendingVersion": "",
-  "pendingSha256": "",
-  "pendingModId": ""
-}
-```
-
-| Feld | Bedeutung |
-| --- | --- |
-| `repository` | GitHub-Repository im Format `owner/name`. |
-| `assetName` | Optionaler Dateiname oder Muster mit einem `*` (z. B. `mod-*-fabric.jar`). Leer = automatische Auswahl. |
-| `releaseTag` | Optionaler fester Release-Tag (z. B. `v1.2.0`). Leer = immer `/releases/latest`. |
-| `updatesEnabled` | `true` für automatische Update-Checks, `false` um die vorhandene lokale Version unverändert zu nutzen. |
-| `githubToken` | Optionales GitHub-Token für private Repositories. **Empfohlen:** stattdessen die Umgebungsvariable `VAXMAXRAX_GITHUB_TOKEN` setzen. |
-| `installedVersion` | Zuletzt installierte Release-Version (automatisch gepflegt). |
-| `installedSha256` | SHA-256 der installierten `mods/vaxmaxrax-remote.jar` (automatisch gepflegt). |
-| `installedRepository` | Repository der aktuell installierten Version (automatisch gepflegt). |
-| `installedModId` | Mod-ID aus `fabric.mod.json` der geladenen Mod (automatisch gepflegt). |
-| `lastCheckEpochMs` | Zeitstempel des letzten Update-Checks in Millisekunden (automatisch gepflegt). |
-| `pending*` | Vorgemerktes Update, falls die aktive JAR unter Windows gesperrt war (automatisch bereinigt). |
-
-### CLI-Parameter für `BootstrapMain`
-
+#### Direkter Wrapper-Start per CLI (optional)
 ```bash
-java -jar vaxmaxraxclient-1.0.0.jar --gameDir <pfad> [--status] [--strict] [--launch [--server]]
+java -jar mods/vaxmaxraxclient-1.0.0.jar --gameDir . --status
+java -cp "mods/vaxmaxraxclient-1.0.0.jar:<fabric-classpath>" com.vax.bootstrap.BootstrapMain --gameDir . --launch
 ```
-
-- `--status`: Zeigt aktuelle Konfiguration, installierte Version und vorgemerkte Updates an.
-- `--strict`: Beendet sich mit Exit-Code `1`, wenn kein Update geladen werden konnte und keine lokale Fallback-JAR existiert.
-- `--launch`: Startet nach dem Update-Check direkt `KnotClient` (bzw. mit `--server` `KnotServer`).
 
 ---
 
-## Sicherheitskonzept
+## Sicherheits-, Kompatibilitäts- & Backup-System
 
-- **Strikte HTTPS- & Domain-Policy (`UrlPolicy`):** Erlaubt sind ausschließlich `https://api.github.com/repos/<owner>/<name>/releases/...`, `https://github.com/<owner>/<name>/releases/download/...` sowie für Redirects die offiziellen GitHub-Download-Hosts (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`). Credentials in URLs und HTTP-Downgrades werden blockiert; `Authorization`-Header werden bei Redirects automatisch entfernt.
-- **Atomares Staging & SHA-256-Prüfung:** Downloads landen zuerst als `.partial` in `config/vaxmaxraxclient/staging/` (max. 256 MiB). Erst nach erfolgreichem Download, exakt passender SHA-256-Prüfsumme und gültiger `fabric.mod.json` (ohne ID-Kollision mit `vaxmaxraxclient`) wird die Datei nach `mods/vaxmaxrax-remote.jar` verschoben.
-- **Schutz der funktionierenden Version:** Bei fehlender Internetverbindung, HTTP-Fehlern, abgebrochenen Downloads oder Hash-Abweichungen bleibt die zuletzt funktionierende lokale `mods/vaxmaxrax-remote.jar` vollständig unangetastet.
-- **Keine unnötigen Downloads:** Bei identischer SemVer-Version (`VersionComparator`) und passender lokaler SHA-256-Prüfsumme wird nicht erneut heruntergeladen; Wiederholungs-Checks innerhalb von 20 Sekunden (`REPEAT_WINDOW_MS`, z. B. direkt nach Relaunch oder Pre-Launch-Wrapper) werden übersprungen.
+### 1. GitHub- & SHA-256-Sicherheit
+- **Feste HTTPS-Domain-Policy (`UrlPolicy`):** Erlaubt ausschließlich `https://api.github.com/repos/Maxknuff/VAXMAXRAX.MOD/releases/...`, `https://github.com/Maxknuff/VAXMAXRAX.MOD/releases/download/...` sowie offizielle GitHub-CDN-Redirects (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`).
+- **SHA-256-Digest-Pflicht:** Jede heruntergeladene Datei wird in `config/vaxmaxraxclient/staging/` zwischengespeichert und anhand des von GitHub bereitgestellten `digest` (`sha256:...`) verifiziert.
+- **Integritätsprüfung:** `FabricModFiles.inspectVeylorSky` prüft das ZIP-/JAR-Archiv, erzwingt `id == "veylorsky"`, prüft Entrypoints und verifiziert, dass alle in `fabric.mod.json` referenzierten Mixin-Konfigurationen in der JAR existieren.
+
+### 2. Kompatibilitätsprüfung (`CompatibilityChecker`)
+Vor jedem Ersetzen einer bestehenden Version prüft der Loader gegen die reale Instanz-Umgebung (`RuntimeEnvironment` / `FabricLoaderBridge`):
+- **Minecraft:** `~26.3` und `depends.minecraft`
+- **Fabric Loader:** `>= 0.20.1` und `depends.fabricloader`
+- **Java:** `>= 25` und `depends.java`
+- **Fabric API:** `>= 0.169.4+26.3` (inkl. `+26.3`-Suffix-Prüfung) und `depends.fabric-api`
+- **Mod Menu & `breaks`:** Prüft optionale `modmenu`-Kompatibilität (falls installiert) sowie `breaks`-Einträge.
+
+Ist eine neue Version inkompatibel, wird sie verworfen und die funktionierende lokale Installation bleibt unverändert.
+
+### 3. Backup & Wiederherstellung
+- Vor jedem Update wird die aktuelle funktionierende `mods/veylor-skyblock-mod-<alt>.jar` nach `config/vaxmaxraxclient/backup/` kopiert.
+- Fehlt die aktive JAR in `mods/` und GitHub ist nicht erreichbar, stellt `ModUpdater` automatisch das verifizierte Backup wieder her.
+
+---
+
+## Zustandsdatei & Verzeichnisstruktur
+
+```text
+<gameDir>/
+├── mods/
+│   ├── vaxmaxraxclient-1.0.0.jar
+│   ├── fabric-api-0.169.4+26.3.jar
+│   └── veylor-skyblock-mod-<version>.jar   (automatisch verwaltet)
+└── config/vaxmaxraxclient/
+    ├── veylorsky-state.json                (installierte Version, SHA-256, Backup, Check-Zeit)
+    ├── backup/                             (letzte funktionierende Vorgängerversion)
+    ├── pending/                            (vorgemerktes Update bei Windows-Dateisperre)
+    └── staging/                            (temporäre Download-Prüfung)
+```
 
 ---
 
 ## Build & Tests
 
-Voraussetzung: **Java 25** (der Gradle-Wrapper lädt die benötigte Gradle-Version automatisch).
+Voraussetzung: **Java 25**
 
 ```bash
-# Unit- und Update-Tests ausführen
+# Alle Unit- und Update-Tests ausführen
 ./gradlew test
 
-# Komplette Mod-JAR bauen
+# Vollständige Mod-JAR bauen
 ./gradlew build
 ```
 
-Die fertige installierbare Mod-JAR befindet sich anschließend unter:
-`build/libs/vaxmaxraxclient-1.0.0.jar`
+Ergebnis: `build/libs/vaxmaxraxclient-1.0.0.jar`
 
 ---
 
 ## Fehlerbehebung
 
-- **„Im Release liegt keine passende JAR“ / „Mehrere JAR-Dateien passen“:** Setze `assetName` in `config/vaxmaxraxclient/loader.json` (z. B. `"meine-mod-*.jar"`).
-- **„Das Release enthält keinen SHA-256-Hash“:** Hänge an das GitHub-Release eine `<mod>.jar.sha256`-Datei an oder nutze GitHub Releases mit Asset-`digest`.
-- **Update unter Windows erst beim Beenden übernommen:** Wird kein Pre-Launch-Wrapper genutzt, sperrt Windows die bereits geladene `vaxmaxrax-remote.jar` beim Start. Der Bootstrapper merkt das Update in `pending/` vor und wendet es automatisch beim Beenden von Minecraft an (alternativ Pre-Launch-Befehl im Launcher eintragen).
+- **„Fabric API (>= 0.169.4+26.3) wurde nicht gefunden“:** Lege `fabric-api-0.169.4+26.3.jar` (oder neuer für `26.3`) in deinen `mods/`-Ordner.
+- **GitHub-API-Rate-Limit:** Bei häufigen Tests/Starts kann optional die Umgebungsvariable `VAXMAXRAX_GITHUB_TOKEN` gesetzt werden.
+- **Status prüfen:**
+  ```bash
+  java -jar mods/vaxmaxraxclient-1.0.0.jar --gameDir "<PFAD_ZUR_INSTANZ>" --status
+  ```
